@@ -6,6 +6,10 @@
 <title>Pembuat Poster Cicilan</title>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;600;800&display=swap" rel="stylesheet">
 <style>
+[hidden]{display:none!important}
+.chk{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px}
+.chk input{width:auto}
+.box{white-space:pre-line;font-size:13px;line-height:1.6;background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:10px;color:var(--tx)}
 :root{--bg:#f6f6f3;--sf:#fff;--tx:#17181a;--mt:#6b6f76;--ac:#1d4ed8;--bd:#e2e2dd;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121315;--sf:#1b1c1f;--tx:#eceef0;--mt:#9a9fa8;--ac:#6b93ff;--bd:#2c2e33}}
 *{box-sizing:border-box}
@@ -45,14 +49,26 @@ small{color:var(--mt)}
 <label>DP (Rp)<input id="dp" type="number" value="3000000"></label>
 </div>
 <div class="row">
-<label>Bunga flat / tahun (%)<input id="bunga" type="number" step="0.1" value="8"></label>
-<label>Biaya admin (Rp)<input id="admin" type="number" value="500000"></label>
+<label>Tenor (bulan)<select id="tenor"><option>6</option><option>9</option><option>12</option><option>18</option><option selected>24</option></select></label>
+<label>Bunga flat<select id="bunga"><option value="0.99">0,99%</option><option value="1.99" selected>1,99%</option><option value="2.49">2,49%</option><option value="4.99">4,99%</option><option value="5.5">5,5%</option><option value="7.7">7,7%</option></select></label>
 </div>
-<label>Tenor (bulan)<input id="tenor" value="12, 24, 36"></label>
+<label>Basis bunga<select id="basis"><option value="month" selected>Flat per bulan</option><option value="year">Flat per tahun</option></select></label>
+<div class="row">
+<label>Biaya admin<select id="admin"><option value="199000">Rp 199.000</option><option value="250000" selected>Rp 250.000</option><option value="450000">Rp 450.000</option><option value="pct">% manual</option></select></label>
+<label>Admin dibayar<select id="admMode"><option value="up" selected>Di awal</option><option value="loan">As loan</option></select></label>
+</div>
+<label id="admPctWrap" hidden>Admin (% dari pokok pinjaman)<input id="admPct" type="number" step="0.1" value="1"></label>
+<div class="row">
+<div class="chk"><label class="chk"><input type="checkbox" id="jiwa"> Asuransi jiwa 7,5%</label><label class="chk"><input type="checkbox" id="barang"> Asuransi barang 6,5%</label></div>
+<label>Asuransi dibayar<select id="insMode"><option value="up" selected>Di awal</option><option value="loan">As loan</option></select></label>
+</div>
+<label>Label promo (kosongkan untuk sembunyikan)<input id="promo" value="PROMO CICILAN RINGAN"></label>
 <label>Toko / kontak<input id="toko" value="Dealer Maju Jaya · 0812-3456-7890"></label>
-<label>Catatan<input id="cat" value="Syarat dan ketentuan berlaku."></label>
+<label>Syarat dan ketentuan (teks kecil di bawah)<input id="cat" value="*Syarat dan ketentuan berlaku. Simulasi bersifat indikatif; biaya administrasi dan asuransi sesuai ketentuan."></label>
+<label class="chk"><input type="checkbox" id="showDp" checked> Tampilkan DP di poster</label>
 <label>Transparansi kartu teks<input id="alpha" type="range" min="25" max="95" value="68"></label>
-<small>Cicilan = (pokok + bunga flat) ÷ tenor; pokok = harga − DP + admin. Logo Kredit Plus sudah terpasang.</small>
+<div><div style="font-weight:600;font-size:14px;margin-bottom:6px">Rincian hitungan (tidak tampil di poster)</div><div id="rinci" class="box"></div></div>
+<small>Asuransi dihitung dari pokok pinjaman (harga − DP). Cicilan dibulatkan ke atas per Rp 1.000. Poster hanya menampilkan cicilan, tenor, dan DP.</small>
 </section>
 <section class="stage">
 <canvas id="c" width="1080" height="1528" aria-label="Pratinjau poster"></canvas>
@@ -68,7 +84,7 @@ const rp=n=>'Rp '+(Math.round(n/1000)*1000).toLocaleString('id-ID');
 const F="Manrope,system-ui,sans-serif";
 const load=(id,set)=>$(id).onchange=e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=()=>{set(im);draw()};im.src=URL.createObjectURL(f)};
 load('img',i=>photo=i);load('logo',i=>logo=i);
-document.querySelectorAll('input:not([type=file])').forEach(i=>i.oninput=draw);
+document.querySelectorAll('input:not([type=file]),select').forEach(i=>{i.addEventListener('input',draw);i.addEventListener('change',draw)});
 function fit(t,maxW,s,wt){do{x.font=`${wt} ${s}px ${F}`;s-=2}while(x.measureText(t).width>maxW&&s>20)}
 function drawLogo(){
 const L=logo||DEF;if(!L.width)return;
@@ -77,38 +93,72 @@ x.save();x.shadowColor='rgba(0,0,0,.18)';x.shadowBlur=24;x.shadowOffsetY=6;x.fil
 x.beginPath();x.roundRect(40,40,w+48,h+36,22);x.fill();x.restore();
 x.drawImage(L,64,58,w,h);
 }
+const rf=n=>'Rp '+Math.round(n).toLocaleString('id-ID');
+function calc(){
+const harga=+$('harga').value||0,dp=+$('dp').value||0,n=+$('tenor').value,rate=(+$('bunga').value)/100,basis=$('basis').value;
+const loan=Math.max(harga-dp,0);
+const adm=$('admin').value==='pct'?loan*(+$('admPct').value||0)/100:+$('admin').value;
+const insJ=$('jiwa').checked?loan*0.075:0,insB=$('barang').checked?loan*0.065:0,ins=insJ+insB;
+const am=$('admMode').value,im=$('insMode').value;
+const principal=loan+(am==='loan'?adm:0)+(im==='loan'?ins:0);
+const months=basis==='month'?n:n/12;
+const bunga=principal*rate*months;
+const cic=Math.ceil((principal+bunga)/n/1000)*1000;
+const upfront=dp+(am==='up'?adm:0)+(im==='up'?ins:0);
+const lab=m=>m==='loan'?'as loan':'bayar di awal';
+const text=[
+`Pokok pinjaman: ${rf(loan)}`,
+`Admin: ${rf(adm)} (${lab(am)})`,
+`Asuransi: ${rf(ins)} (${lab(im)})`,
+`Total dibiayai: ${rf(principal)}`,
+`Bunga ${(rate*100).toFixed(2)}% flat/${basis==='month'?'bulan':'tahun'} x ${n} bln: ${rf(bunga)}`,
+`Cicilan per bulan: ${rf(cic)}`,
+`Bayar di awal: ${rf(upfront)} (DP + biaya di awal)`,
+`Total seluruh pembayaran: ${rf(upfront+cic*n)}`
+].join('\n');
+return {n,dp,cic,text};
+}
+function chip(px,py,t,filled){
+x.font=`700 28px ${F}`;const w=x.measureText(t).width+48;
+x.beginPath();x.roundRect(px,py,w,56,28);
+if(filled){x.fillStyle=BLUE;x.fill();x.fillStyle='#fff'}else{x.strokeStyle=BLUE;x.lineWidth=3;x.stroke();x.fillStyle=BLUE}
+x.fillText(t,px+24,py+38);return w;
+}
+function wrap(t,maxW,xx,yy,lh,maxL){
+const ws=t.split(' ');let l='',n=0;
+for(const a of ws){const tt=l?l+' '+a:a;
+if(x.measureText(tt).width>maxW&&l){x.fillText(l,xx,yy+n*lh);n++;l=a;if(n>=maxL)return}else l=tt}
+x.fillText(l,xx,yy+n*lh);
+}
 function draw(){
 const W=1080,H=1528,IH=1222;
-const harga=+$('harga').value||0,dp=+$('dp').value||0,bunga=+$('bunga').value||0,adm=+$('admin').value||0;
-const pokok=Math.max(harga-dp,0)+adm;
-const tenors=$('tenor').value.split(/[,\s]+/).map(Number).filter(n=>n>0).slice(0,4);
+const k=calc();
+$('admPctWrap').hidden=$('admin').value!=='pct';
+$('rinci').textContent=k.text;
 x.textAlign='left';x.fillStyle='#fff';x.fillRect(0,0,W,H);
 const putPhoto=()=>{const r=Math.max(W/photo.width,IH/photo.height),w=photo.width*r,h=photo.height*r;x.save();x.beginPath();x.rect(0,0,W,IH);x.clip();x.drawImage(photo,(W-w)/2,(IH-h)/2,w,h);x.restore()};
 if(photo)putPhoto();
 else{x.fillStyle='#ecece8';x.fillRect(0,0,W,IH);x.fillStyle='#a3a39a';x.font=`400 30px ${F}`;x.textAlign='center';x.fillText('Unggah foto produk',540,611);x.textAlign='left'}
 drawLogo();
+const pt=$('promo').value.trim();
+if(pt){x.font=`800 32px ${F}`;const w=x.measureText(pt).width+56;x.fillStyle=RED;x.beginPath();x.roundRect(W-40-w,52,w,64,32);x.fill();x.fillStyle='#fff';x.fillText(pt,W-40-w+28,95)}
 // floating glass card
 const cx=50,cy=992,cw=980,ch=382,a=(+$('alpha').value||68)/100;
 x.save();x.beginPath();x.roundRect(cx,cy,cw,ch,26);x.clip();
 if(photo&&'filter' in x){x.filter='blur(22px)';putPhoto();x.filter='none'}
 x.fillStyle=`rgba(255,255,255,${a})`;x.fillRect(cx,cy,cw,ch);x.restore();
 x.strokeStyle='rgba(255,255,255,.7)';x.lineWidth=2;x.beginPath();x.roundRect(cx,cy,cw,ch,26);x.stroke();
-x.fillStyle='#17181a';fit($('nama').value,540,58,800);x.fillText($('nama').value,cx+40,cy+88);
-x.textAlign='right';x.fillStyle='#444850';x.font=`400 24px ${F}`;x.fillText('DP mulai',cx+cw-40,cy+50);
-x.fillStyle=BLUE;fit(rp(dp),380,52,800);x.fillText(rp(dp),cx+cw-40,cy+100);x.textAlign='left';
-x.fillStyle='rgba(23,24,26,.18)';x.fillRect(cx+40,cy+132,cw-80,2);
-const n=Math.max(tenors.length,1),colW=(cw-80)/n;
-tenors.forEach((t,i)=>{
-const cic=(pokok+pokok*bunga/100*t/12)/t,x0=cx+40+i*colW+(i?24:0),mw=colW-(i?24:0)-20;
-if(i){x.fillStyle='rgba(23,24,26,.18)';x.fillRect(cx+40+i*colW,cy+160,2,180)}
-x.fillStyle='#444850';x.font=`600 28px ${F}`;x.fillText(t+' bulan',x0,cy+200);
-x.fillStyle=RED;fit(rp(cic),mw,48,800);x.fillText(rp(cic),x0,cy+268);
-x.fillStyle='#444850';x.font=`400 24px ${F}`;x.fillText('per bulan',x0,cy+312);
-});
+x.fillStyle='#17181a';fit($('nama').value,890,56,800);x.fillText($('nama').value,cx+44,cy+72);
+x.fillStyle='#444850';x.font=`600 30px ${F}`;x.fillText('Cicilan mulai dari',cx+44,cy+128);
+const amt=rf(k.cic);x.fillStyle=RED;fit(amt,610,124,800);const aw=x.measureText(amt).width;x.fillText(amt,cx+44,cy+240);
+x.fillStyle='#444850';x.font=`600 36px ${F}`;x.fillText('/bulan',cx+44+aw+14,cy+240);
+let px=cx+44;const py=cy+282;
+px+=chip(px,py,`Tenor ${k.n} bulan`,false)+16;
+if($('showDp').checked)chip(px,py,`DP mulai ${rf(k.dp)}`,true);
 // footer
-x.fillStyle='#17181a';x.font=`600 26px ${F}`;x.fillText($('toko').value,cx,1452);
-x.fillStyle='#8a8d93';x.font=`400 22px ${F}`;x.fillText($('cat').value,cx,1490);
-x.fillStyle=BLUE;x.fillRect(970,1442,40,4);x.fillStyle=RED;x.fillRect(1010,1442,20,4);
+x.fillStyle='#17181a';x.font=`600 26px ${F}`;x.fillText($('toko').value,cx,1434);
+x.fillStyle=BLUE;x.fillRect(970,1424,40,4);x.fillStyle=RED;x.fillRect(1010,1424,20,4);
+x.fillStyle='#7a7d83';x.font=`400 21px ${F}`;wrap($('cat').value,980,cx,1474,28,2);
 }
 $('dl').onclick=()=>{const a=document.createElement('a');a.download='poster-cicilan.png';a.href=c.toDataURL('image/png');a.click()};
 (document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(draw);draw();
