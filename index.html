@@ -50,9 +50,13 @@ small{color:var(--mt)}
 </div>
 <div class="row">
 <label>Tenor (bulan)<select id="tenor"><option>6</option><option>9</option><option>12</option><option>18</option><option selected>24</option></select></label>
-<label>Bunga flat<select id="bunga"><option value="0.99">0,99%</option><option value="1.99" selected>1,99%</option><option value="2.49">2,49%</option><option value="4.99">4,99%</option><option value="5.5">5,5%</option><option value="7.7">7,7%</option></select></label>
+<label>Bunga flat<select id="bunga"><option value="0.99">0,99%</option><option value="1.99" selected>1,99%</option><option value="2.49">2,49%</option><option value="4.99">4,99%</option><option value="5.5">5,5%</option><option value="7.7">7,7%</option><option value="manual">Manual</option></select></label>
 </div>
-<label>Basis bunga<select id="basis"><option value="month" selected>Flat per bulan</option><option value="year">Flat per tahun</option></select></label>
+<div class="row">
+<label>Jenis bunga<select id="jenis"><option value="flat" selected>Flat</option><option value="eff">Efektif (anuitas)</option></select></label>
+<label>Basis bunga<select id="basis"><option value="month" selected>Per bulan</option><option value="year">Per tahun</option></select></label>
+</div>
+<label id="bungaManWrap" hidden>Bunga manual (%)<input id="bungaMan" type="number" step="0.01" min="0" value="1.5"></label>
 <div class="row">
 <label>Biaya admin<select id="admin"><option value="199000">Rp 199.000</option><option value="250000" selected>Rp 250.000</option><option value="450000">Rp 450.000</option><option value="pct">% manual</option></select></label>
 <label>Admin dibayar<select id="admMode"><option value="up" selected>Di awal</option><option value="loan">As loan</option></select></label>
@@ -68,7 +72,7 @@ small{color:var(--mt)}
 <label class="chk"><input type="checkbox" id="showDp" checked> Tampilkan DP di poster</label>
 <label>Transparansi kartu teks<input id="alpha" type="range" min="25" max="95" value="68"></label>
 <div><div style="font-weight:600;font-size:14px;margin-bottom:6px">Rincian hitungan (tidak tampil di poster)</div><div id="rinci" class="box"></div></div>
-<small>Asuransi dihitung dari pokok pinjaman (harga − DP). Cicilan dibulatkan ke atas per Rp 1.000. Poster hanya menampilkan cicilan, tenor, dan DP.</small>
+<small>Asuransi dihitung dari pokok pinjaman (harga − DP). Flat: (pokok + bunga) ÷ tenor. Efektif: anuitas dengan bunga menurun. Cicilan dibulatkan ke atas per Rp 1.000. Poster hanya menampilkan cicilan, tenor, dan DP.</small>
 </section>
 <section class="stage">
 <canvas id="c" width="1080" height="1528" aria-label="Pratinjau poster"></canvas>
@@ -95,15 +99,16 @@ x.drawImage(L,64,58,w,h);
 }
 const rf=n=>'Rp '+Math.round(n).toLocaleString('id-ID');
 function calc(){
-const harga=+$('harga').value||0,dp=+$('dp').value||0,n=+$('tenor').value,rate=(+$('bunga').value)/100,basis=$('basis').value;
+const harga=+$('harga').value||0,dp=+$('dp').value||0,n=+$('tenor').value,rate=((($('bunga').value==='manual'?+$('bungaMan').value:+$('bunga').value))||0)/100,basis=$('basis').value,jenis=$('jenis').value;
 const loan=Math.max(harga-dp,0);
 const adm=$('admin').value==='pct'?loan*(+$('admPct').value||0)/100:+$('admin').value;
 const insJ=$('jiwa').checked?loan*0.075:0,insB=$('barang').checked?loan*0.065:0,ins=insJ+insB;
 const am=$('admMode').value,im=$('insMode').value;
 const principal=loan+(am==='loan'?adm:0)+(im==='loan'?ins:0);
-const months=basis==='month'?n:n/12;
-const bunga=principal*rate*months;
-const cic=Math.ceil((principal+bunga)/n/1000)*1000;
+let bunga,raw;
+if(jenis==='flat'){const months=basis==='month'?n:n/12;bunga=principal*rate*months;raw=(principal+bunga)/n}
+else{const r=basis==='month'?rate:rate/12;raw=r>0?principal*r/(1-Math.pow(1+r,-n)):principal/n;bunga=raw*n-principal}
+const cic=Math.ceil(raw/1000)*1000;
 const upfront=dp+(am==='up'?adm:0)+(im==='up'?ins:0);
 const lab=m=>m==='loan'?'as loan':'bayar di awal';
 const text=[
@@ -111,7 +116,7 @@ const text=[
 `Admin: ${rf(adm)} (${lab(am)})`,
 `Asuransi: ${rf(ins)} (${lab(im)})`,
 `Total dibiayai: ${rf(principal)}`,
-`Bunga ${(rate*100).toFixed(2)}% flat/${basis==='month'?'bulan':'tahun'} x ${n} bln: ${rf(bunga)}`,
+`Bunga ${(rate*100).toFixed(2)}% ${jenis==='flat'?'flat':'efektif'}/${basis==='month'?'bulan':'tahun'}, ${n} bln: ${rf(bunga)}`,
 `Cicilan per bulan: ${rf(cic)}`,
 `Bayar di awal: ${rf(upfront)} (DP + biaya di awal)`,
 `Total seluruh pembayaran: ${rf(upfront+cic*n)}`
@@ -133,7 +138,7 @@ x.fillText(l,xx,yy+n*lh);
 function draw(){
 const W=1080,H=1528,IH=1222;
 const k=calc();
-$('admPctWrap').hidden=$('admin').value!=='pct';
+$('admPctWrap').hidden=$('admin').value!=='pct';$('bungaManWrap').hidden=$('bunga').value!=='manual';
 $('rinci').textContent=k.text;
 x.textAlign='left';x.fillStyle='#fff';x.fillRect(0,0,W,H);
 const putPhoto=()=>{const r=Math.max(W/photo.width,IH/photo.height),w=photo.width*r,h=photo.height*r;x.save();x.beginPath();x.rect(0,0,W,IH);x.clip();x.drawImage(photo,(W-w)/2,(IH-h)/2,w,h);x.restore()};
